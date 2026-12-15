@@ -1,0 +1,6 @@
+# Datos personales de estudiantes: nunca al repositorio
+tools/alias_estudiantes.json
+*.xlsx
+*.csv
+.env
+__pycache__/
