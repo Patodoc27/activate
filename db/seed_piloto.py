@@ -9,7 +9,7 @@ DB = dict(host='aws-0-us-east-1.pooler.supabase.com', port=5432, dbname='postgre
           password=os.environ['PGPASSWORD'], connect_timeout=15)
 SB_URL = 'https://apehzspwbyqwsrdeezrn.supabase.co'
 SECRET = os.environ['SB_SECRET']
-DEMO_PASS = 'Activate2026'
+DEMO_PASS = os.environ['DEMO_PASS']  # nunca escribir la clave en el código
 
 LIBROS = [('/tmp/libro1A.xlsx', '1° A'), ('/tmp/libro1B.xlsx', '1° B')]
 SHARED_HINTS = ('DEPORTE', 'TEATRO', 'MÚSICA', 'N1', 'N2')
@@ -139,13 +139,21 @@ for c in clusters:
         run("insert into enrollments(student_id,subject_id) values(%s,%s) on conflict do nothing",
             (sid, subj_ids[tab]))
 
-# estudiante de prueba en 1° A
+# ---------- Entorno de prueba aislado ----------
+# Curso, materias y estudiante ficticios. Las cuentas demo NUNCA tocan datos reales.
+demo_course = one("insert into courses(academic_year_id,name,sort) values(%s,'Curso de prueba',99)"
+                  " on conflict (academic_year_id,name) do update set sort=excluded.sort returning id",(year,))
+demo_subj = {}
+for materia in ['Historia', 'Matemática', 'Biología']:
+    nombre = f'{materia} (prueba)'
+    sid = one("select id from subjects where academic_year_id=%s and name=%s", (year, nombre)) or \
+          one("insert into subjects(academic_year_id,name,short_name) values(%s,%s,%s) returning id",
+              (year, nombre, materia))
+    run("insert into subject_courses(subject_id,course_id) values(%s,%s) on conflict do nothing",(sid, demo_course))
+    demo_subj[materia] = sid
 demo_student = one("insert into students(school_id,course_id,last_name,first_name) values(%s,%s,'De Prueba','Alumna') returning id",
-                   (school, course_ids['1° A']))
-for materia, tab, curso, names in groups:
-    if curso_de({'tabs': {tab}}) == '1° A' or 'A' not in tab.upper():
-        pass
-for tab, sid in subj_ids.items():
+                   (school, demo_course))
+for sid in demo_subj.values():
     run("insert into enrollments(student_id,subject_id) values(%s,%s) on conflict do nothing",(demo_student, sid))
 
 # ---------- 4) Cuentas demo ----------
@@ -168,32 +176,24 @@ doc = mkuser('docente.demo@activate.stv', 'docente', 'Docente de Prueba')
 fam = mkuser('familia.demo@activate.stv', 'familia', 'Familia de Prueba')
 est = mkuser('estudiante.demo@activate.stv', 'estudiante', 'Alumna De Prueba')
 
-for sid in set(subj_ids.values()):
+for sid in demo_subj.values():  # solo materias de prueba
     run("insert into teacher_assignments(subject_id,account_id) values(%s,%s) on conflict do nothing",(sid, doc))
 run("insert into guardian_links(guardian_account_id,student_id,relation) values(%s,%s,'madre') on conflict do nothing",(fam, demo_student))
 cur.execute("update students set account_id=%s where id=%s", (est, demo_student))
 
-# ---------- 5) Actividades y notas demo ----------
+# ---------- 5) Actividades y notas demo (solo en el curso de prueba) ----------
 term3 = one("select id from terms where academic_year_id=%s and ordinal=3",(year,))
-for tab, materia in [('HISTORIA 1ºA','Historia'),('MATEMÁTICA 1ºA','Matemática'),('BIOLOGÍA 1ºA','Biología')]:
-    sid = subj_ids.get(tab)
-    if not sid: continue
+for materia, sid in demo_subj.items():
     a1 = one("insert into activities(subject_id,term_id,title,description,due_date,created_by)"
              " values(%s,%s,%s,%s,%s,%s) returning id",(sid,term3,'Trabajo práctico 4','Entrega en clase','2026-10-30',doc))
     a2 = one("insert into activities(subject_id,term_id,title,description,due_date,created_by)"
              " values(%s,%s,%s,%s,%s,%s) returning id",(sid,term3,'Evaluación escrita','','2026-11-13',doc))
-    for c in clusters:
-        if tab in c['tabs']:
-            v = (id(c) % 10) + 1
-            run("insert into grades(activity_id,student_id,value,status,updated_by) values(%s,%s,%s,'calificada',%s)"
-                " on conflict (activity_id,student_id) do nothing",(a1, stud_ids[display_name(c)], float(v), doc))
     run("insert into grades(activity_id,student_id,value,status,updated_by) values(%s,%s,9,'calificada',%s)"
         " on conflict (activity_id,student_id) do nothing",(a1, demo_student, doc))
     run("insert into grades(activity_id,student_id,value,status,updated_by) values(%s,%s,0,'pendiente',%s)"
         " on conflict (activity_id,student_id) do nothing",(a2, demo_student, doc))
 run("insert into final_grades(student_id,subject_id,value,updated_by) values(%s,%s,8,%s)"
-    " on conflict (student_id,subject_id) do nothing",(demo_student, subj_ids['MATEMÁTICA 1ºA'], doc))
+    " on conflict (student_id,subject_id) do nothing",(demo_student, demo_subj['Matemática'], doc))
 
 conn.close()
 print(f'SEED OK — {len(subj_ids)} grupos-materia, {len(stud_ids)} estudiantes')
-print('Demo pass:', DEMO_PASS)
