@@ -15,8 +15,14 @@ DOCENTE='038042f8-bdb2-4ad6-b43b-a9a4e0c952bc'; TERMS=[11,12,13]
 cur.execute("select id, last_name||', '||first_name, course_id from students where course_id in (7,8)")
 alum={}
 for sid,name,cid in cur.fetchall(): alum.setdefault(cid,{})[norm(name)]=sid
-extra={norm(k):v for k,v in {'ARZELAN, ISABELA CELESTE':72,'MENDEZ, BARBARA TIARA':86,'MENDOZA MIRANDA, AGUSTÍN':87,
- 'NAGY NARVAEZ, EMMA':90,'VALLEJO, AGUSTÍN':95,'ROMERO ARENA, ROSARIO':123,'NAGGY NARVAEZ, EMMA':90,'ROMERIO ARENA, ROSARIO':123}.items()}
+import json
+def cargar_alias():
+    # Alias de nombres mal escritos en las planillas -> id del estudiante.
+    # Vive en tools/alias_estudiantes.json, que NO se sube al repositorio (.gitignore).
+    ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'alias_estudiantes.json')
+    if not os.path.exists(ruta): return {}
+    with open(ruta, encoding='utf-8') as f: return json.load(f)
+extra={norm(k):v for k,v in cargar_alias().items()}
 def buscar(nombre,cid):
     n=norm(nombre)
     if not n or len(n)<4: return None
